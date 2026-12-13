@@ -1,0 +1,26 @@
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: veridoc-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: veridoc
+      POSTGRES_USER: veridoc
+      POSTGRES_PASSWORD: veridoc_dev_password
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      - veridoc_postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U veridoc -d veridoc"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  veridoc_postgres_data:

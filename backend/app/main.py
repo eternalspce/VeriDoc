@@ -1,4 +1,8 @@
+from fastapi import Depends
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.session import engine, get_db
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -9,12 +13,10 @@ from app.core.config import settings
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application startup and shutdown lifecycle."""
-
-    # Startup resources will be initialized here later.
-    yield
-
-    # Database and other resources will be closed here later.
+    try:
+        yield
+    finally:
+        await engine.dispose()
 
 
 app = FastAPI(
@@ -53,4 +55,16 @@ async def health_check():
         "status": "healthy",
         "application": settings.app_name,
         "version": settings.app_version,
+    }
+
+
+@app.get("/health/ready", tags=["System"])
+async def readiness_check(
+    db: AsyncSession = Depends(get_db),
+):
+    await db.execute(text("SELECT 1"))
+
+    return {
+        "status": "ready",
+        "database": "connected",
     }

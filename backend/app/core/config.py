@@ -6,8 +6,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Centralized application configuration."""
-
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -21,12 +19,12 @@ class Settings(BaseSettings):
 
     api_v1_prefix: str = "/api/v1"
 
-    cors_origins: list[str] = Field(
-        default=["http://localhost:5173"]
-    )
+    cors_origins: list[str] = [
+        "http://localhost:5173"
+    ]
 
-    # Added now so later modules use one configuration source.
-    database_url: str | None = None
+    database_url: str = Field(min_length=1)
+
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-2.5-flash"
 
@@ -35,7 +33,6 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    """Return cached application settings."""
     return Settings()
 
 
