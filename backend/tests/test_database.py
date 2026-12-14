@@ -1,4 +1,3 @@
-
 from decimal import Decimal
 from uuid import uuid4
 
@@ -119,9 +118,7 @@ async def test_document_extraction_evidence_persistence():
             count = await session.scalar(
                 select(func.count())
                 .select_from(FieldEvidence)
-                .where(
-                    FieldEvidence.extracted_field_id == field.id
-                )
+                .where(FieldEvidence.extracted_field_id == field.id)
             )
 
             assert count == 1

@@ -1,4 +1,3 @@
-
 from functools import lru_cache
 
 from pydantic import Field
@@ -19,9 +18,7 @@ class Settings(BaseSettings):
 
     api_v1_prefix: str = "/api/v1"
 
-    cors_origins: list[str] = [
-        "http://localhost:5173"
-    ]
+    cors_origins: list[str] = ["http://localhost:5173"]
 
     database_url: str = Field(min_length=1)
 
@@ -29,6 +26,14 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
 
     max_upload_size_mb: int = 15
+
+    supabase_url: str | None = None
+
+    supabase_service_role_key: str | None = None
+
+    supabase_storage_bucket: str = "veridoc-documents"
+
+    max_pdf_pages: int = 200
 
 
 @lru_cache

@@ -1,4 +1,3 @@
-
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -7,7 +6,6 @@ from typing import Any
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
-    Enum as SAEnum,
     ForeignKey,
     Index,
     Integer,
@@ -15,12 +13,13 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
     text,
 )
+from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
-from sqlalchemy import Uuid
 
 from app.db.base import Base
 from app.db.enums import (
@@ -39,9 +38,7 @@ def enum_column(enum_class, name: str):
         name=name,
         native_enum=False,
         create_constraint=True,
-        values_callable=lambda enum: [
-            item.value for item in enum
-        ],
+        values_callable=lambda enum: [item.value for item in enum],
         validate_strings=True,
     )
 
@@ -91,6 +88,11 @@ class Document(Base):
         CheckConstraint(
             "page_count IS NULL OR page_count > 0",
             name="positive_page_count",
+        ),
+        UniqueConstraint(
+            "uploaded_by",
+            "sha256",
+            name="uq_documents_uploaded_by_sha256",
         ),
         Index("ix_documents_status_created", "status", "created_at"),
         Index("ix_documents_uploaded_by", "uploaded_by"),
