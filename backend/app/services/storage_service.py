@@ -61,6 +61,22 @@ class SupabaseStorageService:
                 "Unable to delete document from object storage."
             ) from exc
 
+    def download(self, path: str) -> bytes:
+        """Download a private document from Supabase Storage."""
+
+        try:
+            response = self.client.storage.from_(self.bucket).download(path)
+
+            if not isinstance(response, bytes):
+                raise TypeError("Storage returned an unexpected response.")
+
+            return response
+
+        except Exception as exc:
+            raise StorageOperationError(
+                "Unable to download document from storage."
+            ) from exc
+
 
 @lru_cache
 def get_storage_service() -> SupabaseStorageService:

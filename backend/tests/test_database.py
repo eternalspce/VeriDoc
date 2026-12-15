@@ -60,20 +60,7 @@ async def test_document_extraction_evidence_persistence():
             session.add(document)
             await session.flush()
 
-            # 3. Create document page
-            page = DocumentPage(
-                document_id=document.id,
-                page_number=1,
-                width=Decimal("612"),
-                height=Decimal("792"),
-                extraction_method=ExtractionMethod.DIGITAL_PDF,
-                extracted_text="Invoice No: INV-001",
-            )
-
-            session.add(page)
-            await session.flush()
-
-            # 4. Create processing run
+            # 3. Create processing run first
             run = ProcessingRun(
                 document_id=document.id,
                 pipeline_version="0.1.0",
@@ -83,6 +70,20 @@ async def test_document_extraction_evidence_persistence():
             )
 
             session.add(run)
+            await session.flush()
+
+            # 4. Create document page linked to the processing run
+            page = DocumentPage(
+                document_id=document.id,
+                processing_run_id=run.id,
+                page_number=1,
+                width=Decimal("612"),
+                height=Decimal("792"),
+                extraction_method=ExtractionMethod.DIGITAL_PDF,
+                extracted_text="Invoice No: INV-001",
+            )
+
+            session.add(page)
             await session.flush()
 
             # 5. Create extracted field

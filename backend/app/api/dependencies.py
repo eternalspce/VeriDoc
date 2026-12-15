@@ -1,4 +1,3 @@
-
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,9 +17,7 @@ async def get_development_user(
         )
 
     result = await session.execute(
-        select(User).where(
-            User.external_auth_id == "local-development-user"
-        )
+        select(User).where(User.external_auth_id == "local-development-user")
     )
 
     user = result.scalar_one_or_none()

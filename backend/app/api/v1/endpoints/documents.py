@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from fastapi import (
     APIRouter,
     Depends,
@@ -18,9 +20,15 @@ from app.processing.pdf_validator import (
     validate_pdf,
 )
 from app.schemas.document import DocumentUploadResponse
+from app.schemas.extraction import ExtractionRunResponse
 from app.services.document_service import (
     DuplicateDocumentError,
     register_document,
+)
+from app.services.extraction_service import (
+    DocumentExtractionError,
+    DocumentNotFoundError,
+    extract_document,
 )
 from app.services.storage_service import (
     StorageOperationError,
@@ -70,7 +78,6 @@ async def read_upload(
         )
 
     return b"".join(chunks)
-
 
 
 @router.post(
@@ -146,3 +153,40 @@ async def upload_document(
 
     finally:
         await file.close()
+
+
+@router.post(
+    "/{document_id}/extract",
+    response_model=ExtractionRunResponse,
+)
+async def extract_uploaded_document(
+    document_id: UUID,
+    session: AsyncSession = Depends(get_db),
+    storage: SupabaseStorageService = Depends(get_document_storage),
+):
+    if settings.environment != "development":
+        raise HTTPException(
+            status_code=503,
+            detail="Extraction authentication is not configured.",
+        )
+
+    try:
+        result = await extract_document(
+            session=session,
+            storage=storage,
+            document_id=document_id,
+        )
+
+        return result
+
+    except DocumentNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc),
+        ) from exc
+
+    except DocumentExtractionError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=str(exc),
+        ) from exc

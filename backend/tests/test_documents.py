@@ -1,4 +1,3 @@
-
 import uuid
 
 import pytest
@@ -37,12 +36,8 @@ def client():
         yield None
 
     app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[get_document_storage] = (
-        lambda: fake_storage
-    )
-    app.dependency_overrides[get_development_user] = (
-        lambda: fake_user
-    )
+    app.dependency_overrides[get_document_storage] = lambda: fake_storage
+    app.dependency_overrides[get_development_user] = lambda: fake_user
 
     with TestClient(app) as test_client:
         yield test_client, fake_storage

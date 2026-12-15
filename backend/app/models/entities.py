@@ -172,7 +172,7 @@ class DocumentPage(Base):
 
     __table_args__ = (
         UniqueConstraint(
-            "document_id",
+            "processing_run_id",
             "page_number",
             name="uq_document_pages_document_page",
         ),
@@ -241,6 +241,13 @@ class DocumentPage(Base):
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
+    )
+
+    processing_run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("processing_runs.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
     )
 
 
