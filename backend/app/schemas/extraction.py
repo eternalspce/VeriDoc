@@ -14,13 +14,12 @@ class BoundingBox(BaseModel):
 class ExtractedWord(BaseModel):
     text: str
     bbox: BoundingBox
-
     block_number: int
     line_number: int
     word_number: int
-
     start_char: int | None = None
     end_char: int | None = None
+    confidence: float | None = None
 
 
 class ExtractedBlock(BaseModel):
@@ -59,16 +58,16 @@ class ExtractionQuality(BaseModel):
 
 class ExtractedPage(BaseModel):
     page_number: int
-
     dimensions: PageDimensions
-
     full_text: str
-
     blocks: list[ExtractedBlock]
-
     words: list[ExtractedWord]
-
     quality: ExtractionQuality
+    digital_extraction_quality: ExtractionQuality | None = None
+    extraction_method: Literal[
+        "digital_pdf",
+        "ocr",
+    ] = "digital_pdf"
 
     coordinate_system: str = "pymupdf_rotated_page_top_left_points"
 
@@ -76,7 +75,10 @@ class ExtractedPage(BaseModel):
 class PDFExtractionResult(BaseModel):
     total_pages: int
 
-    extraction_method: Literal["digital_pdf"]
+    extraction_method: Literal[
+        "digital_pdf",
+        "hybrid",
+    ]
 
     pages: list[ExtractedPage]
 

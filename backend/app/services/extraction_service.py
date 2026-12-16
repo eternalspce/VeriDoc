@@ -3,11 +3,11 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
+import pytesseract
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import (
-    ExtractionMethod,
     ProcessingStatus,
 )
 from app.models import (
@@ -15,7 +15,7 @@ from app.models import (
     DocumentPage,
     ProcessingRun,
 )
-from app.processing.pdf_extractor import extract_pdf
+from app.processing.hybrid_extractor import extract_pdf_hybrid
 from app.schemas.extraction import PDFExtractionResult
 from app.services.storage_service import (
     SupabaseStorageService,
@@ -79,30 +79,59 @@ async def extract_document(
 
         # PyMuPDF processing is synchronous and CPU-bound.
         extraction: PDFExtractionResult = await asyncio.to_thread(
-            extract_pdf,
+            extract_pdf_hybrid,
             content,
         )
 
         page_records = []
 
         for page in extraction.pages:
+            ocr_confidences = [
+                word.confidence for word in page.words if word.confidence is not None
+            ]
+
+            ocr_metadata = None
+
+            if ocr_confidences:
+                ocr_metadata = {
+                    "engine": "tesseract",
+                    "engine_version": str(pytesseract.get_tesseract_version()),
+                    "language": "eng",
+                    "dpi": 300,
+                    "configuration": "--oem 3 --psm 6",
+                    "average_word_confidence": (
+                        sum(ocr_confidences) / len(ocr_confidences)
+                    ),
+                }
             metadata = {
-                "extractor": "pymupdf",
-                "extractor_version": "1.0.0",
+                "extractor": (
+                    "tesseract" if page.extraction_method == "ocr" else "pymupdf"
+                ),
+                "extractor_version": (
+                    str(pytesseract.get_tesseract_version())
+                    if page.extraction_method == "ocr"
+                    else "1.0.0"
+                ),
                 "coordinate_system": page.coordinate_system,
                 "blocks": [block.model_dump(mode="json") for block in page.blocks],
                 "words": [word.model_dump(mode="json") for word in page.words],
                 "quality": page.quality.model_dump(mode="json"),
+                "ocr": ocr_metadata,
+                "digital_extraction_quality": (
+                    page.digital_extraction_quality.model_dump(mode="json")
+                    if page.digital_extraction_quality
+                    else None
+                ),
             }
 
             page_record = DocumentPage(
                 document_id=document.id,
-                processing_run_id=run.id,
+                processing_run_id=processing_run_id,
                 page_number=page.page_number,
                 width=Decimal(str(page.dimensions.width)),
                 height=Decimal(str(page.dimensions.height)),
                 rotation=page.dimensions.rotation,
-                extraction_method=ExtractionMethod.DIGITAL_PDF,
+                extraction_method=page.extraction_method,
                 extracted_text=page.full_text,
                 extraction_metadata=metadata,
             )
@@ -123,7 +152,7 @@ async def extract_document(
             "total_pages": extraction.total_pages,
             "extracted_pages": len(page_records),
             "ocr_required_pages": sum(
-                1 for page in extraction.pages if page.quality.requires_ocr
+                1 for page in extraction.pages if page.extraction_method == "ocr"
             ),
         }
 

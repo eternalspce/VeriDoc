@@ -12,6 +12,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    TESSERACT_CMD: str = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+
     app_name: str = "VeriDoc"
     app_version: str = "0.1.0"
     environment: str = "development"

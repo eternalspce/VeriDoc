@@ -3,6 +3,7 @@ import pymupdf
 from app.processing.extraction_quality import (
     assess_extraction_quality,
 )
+from app.processing.text_alignment import align_word_offsets
 from app.schemas.extraction import (
     BoundingBox,
     ExtractedBlock,
@@ -36,29 +37,29 @@ def transform_bbox(
     )
 
 
-def align_word_offsets(
-    full_text: str,
-    words: list[ExtractedWord],
-) -> None:
-    """
-    Assign best-effort character offsets within page text.
+# def align_word_offsets(
+#     full_text: str,
+#     words: list[ExtractedWord],
+# ) -> None:
+#     """
+#     Assign best-effort character offsets within page text.
 
-    These offsets are useful for text alignment, but word
-    bounding boxes remain the primary visual evidence.
-    """
+#     These offsets are useful for text alignment, but word
+#     bounding boxes remain the primary visual evidence.
+#     """
 
-    cursor = 0
+#     cursor = 0
 
-    for word in words:
-        position = full_text.find(word.text, cursor)
+#     for word in words:
+#         position = full_text.find(word.text, cursor)
 
-        if position == -1:
-            continue
+#         if position == -1:
+#             continue
 
-        word.start_char = position
-        word.end_char = position + len(word.text)
+#         word.start_char = position
+#         word.end_char = position + len(word.text)
 
-        cursor = word.end_char
+#         cursor = word.end_char
 
 
 def extract_page(
@@ -186,14 +187,12 @@ def extract_page(
 
 
 def extract_pdf(content: bytes) -> PDFExtractionResult:
-    """
-    Extract all pages from a digital PDF.
-
-    Returns page-level text and source coordinates.
-    """
+    """Extract all pages using digital PDF text extraction."""
 
     if not content:
         raise ValueError("PDF content cannot be empty.")
+
+    document = None
 
     try:
         document = pymupdf.open(
@@ -201,25 +200,23 @@ def extract_pdf(content: bytes) -> PDFExtractionResult:
             filetype="pdf",
         )
 
-        try:
-            if document.needs_pass:
-                raise ValueError("Password-protected PDFs are unsupported.")
+        if document.needs_pass:
+            raise ValueError("Password-protected PDFs are unsupported.")
 
-            pages = [
-                extract_page(page, index + 1) for index, page in enumerate(document)
-            ]
+        pages = [extract_page(page, index + 1) for index, page in enumerate(document)]
 
-            return PDFExtractionResult(
-                total_pages=len(pages),
-                extraction_method="digital_pdf",
-                pages=pages,
-            )
-
-        finally:
-            document.close()
+        return PDFExtractionResult(
+            total_pages=len(pages),
+            extraction_method="digital_pdf",
+            pages=pages,
+        )
 
     except ValueError:
         raise
 
     except Exception as exc:
         raise ValueError("Unable to extract text from the PDF.") from exc
+
+    finally:
+        if document is not None:
+            document.close()
