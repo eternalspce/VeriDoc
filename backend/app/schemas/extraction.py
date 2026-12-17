@@ -16,10 +16,25 @@ class ExtractedWord(BaseModel):
     bbox: BoundingBox
     block_number: int
     line_number: int
+    paragraph_number: int | None = None
     word_number: int
     start_char: int | None = None
     end_char: int | None = None
     confidence: float | None = None
+
+
+
+class ExtractedLine(BaseModel):
+    text: str
+    bbox: BoundingBox
+
+    block_number: int
+    paragraph_number: int | None = None
+    line_number: int
+
+    words: list[ExtractedWord] = Field(
+        default_factory=list
+    )
 
 
 class ExtractedBlock(BaseModel):
@@ -29,7 +44,13 @@ class ExtractedBlock(BaseModel):
     block_number: int
     block_type: int
 
-    words: list[ExtractedWord] = Field(default_factory=list)
+    lines: list[ExtractedLine] = Field(
+        default_factory=list
+    )
+
+    words: list[ExtractedWord] = Field(
+        default_factory=list
+    )
 
 
 class PageDimensions(BaseModel):

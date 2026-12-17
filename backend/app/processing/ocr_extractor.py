@@ -1,19 +1,18 @@
 from collections import defaultdict
 from io import BytesIO
 
-import fitz
+import pymupdf
 import pytesseract
 from PIL import Image
 from pytesseract import Output
 
 from app.core.config import settings
-from app.processing.extraction_quality import (
-    assess_extraction_quality,
-)
+from app.processing.extraction_quality import assess_extraction_quality
 from app.processing.text_alignment import align_word_offsets
 from app.schemas.extraction import (
     BoundingBox,
     ExtractedBlock,
+    ExtractedLine,
     ExtractedPage,
     ExtractedWord,
     PageDimensions,
@@ -21,9 +20,11 @@ from app.schemas.extraction import (
 
 pytesseract.pytesseract.tesseract_cmd = settings.TESSERACT_CMD
 
+COORDINATE_SYSTEM = "pymupdf_rotated_page_top_left_points"
+
 
 def extract_page_with_ocr(
-    page: fitz.Page,
+    page: pymupdf.Page,
     page_number: int,
     dpi: int = 300,
 ) -> ExtractedPage:
@@ -31,8 +32,9 @@ def extract_page_with_ocr(
         raise ValueError("OCR DPI must be between 150 and 600.")
 
     scale = dpi / 72
+
     pixmap = page.get_pixmap(
-        matrix=fitz.Matrix(scale, scale),
+        matrix=pymupdf.Matrix(scale, scale),
         alpha=False,
     )
 
@@ -82,14 +84,15 @@ def extract_page_with_ocr(
         )
 
         block_number = int(data["block_num"][index])
+        paragraph_number = int(data["par_num"][index])
         line_number = int(data["line_num"][index])
         word_number = int(data["word_num"][index])
-        paragraph_number = int(data["par_num"][index])
 
         word = ExtractedWord(
             text=text,
             bbox=bbox,
             block_number=block_number,
+            paragraph_number=paragraph_number,
             line_number=line_number,
             word_number=word_number,
             confidence=round(confidence, 2),
@@ -102,34 +105,62 @@ def extract_page_with_ocr(
             paragraph_number,
             line_number,
         )
+
         line_groups[line_key].append(word)
         block_groups[block_number].append(word)
 
-    # Preserve line ordering when assembling the page text.
+    # Construct explicit line objects in Tesseract reading order.
     ordered_lines = sorted(
         line_groups.items(),
         key=lambda item: item[0],
     )
 
-    full_text = "\n".join(
-        " ".join(word.text for word in line_words) for _, line_words in ordered_lines
-    )
+    extracted_lines: list[ExtractedLine] = []
 
+    for (
+        block_number,
+        paragraph_number,
+        line_number,
+    ), line_words in ordered_lines:
+        line_bbox = BoundingBox(
+            x0=min(word.bbox.x0 for word in line_words),
+            y0=min(word.bbox.y0 for word in line_words),
+            x1=max(word.bbox.x1 for word in line_words),
+            y1=max(word.bbox.y1 for word in line_words),
+        )
+
+        line_text = " ".join(word.text for word in line_words)
+
+        extracted_lines.append(
+            ExtractedLine(
+                text=line_text,
+                bbox=line_bbox,
+                block_number=block_number,
+                paragraph_number=paragraph_number,
+                line_number=line_number,
+                words=line_words,
+            )
+        )
+
+    # Preserve line ordering when assembling page text.
+    full_text = "\n".join(line.text for line in extracted_lines)
+
+    # Construct blocks with their corresponding lines and words.
     blocks: list[ExtractedBlock] = []
 
     for block_number, block_words in sorted(block_groups.items()):
+        block_lines = [
+            line for line in extracted_lines if line.block_number == block_number
+        ]
+
         block_bbox = BoundingBox(
-            x0=min(w.bbox.x0 for w in block_words),
-            y0=min(w.bbox.y0 for w in block_words),
-            x1=max(w.bbox.x1 for w in block_words),
-            y1=max(w.bbox.y1 for w in block_words),
+            x0=min(word.bbox.x0 for word in block_words),
+            y0=min(word.bbox.y0 for word in block_words),
+            x1=max(word.bbox.x1 for word in block_words),
+            y1=max(word.bbox.y1 for word in block_words),
         )
 
-        block_text = "\n".join(
-            " ".join(word.text for word in line_words)
-            for (block_id, _, _), line_words in ordered_lines
-            if block_id == block_number
-        )
+        block_text = "\n".join(line.text for line in block_lines)
 
         blocks.append(
             ExtractedBlock(
@@ -137,17 +168,19 @@ def extract_page_with_ocr(
                 bbox=block_bbox,
                 block_number=block_number,
                 block_type=0,
+                lines=block_lines,
                 words=block_words,
             )
         )
 
+    # Assign character offsets against the reconstructed page text.
     align_word_offsets(full_text, words)
 
     return ExtractedPage(
         page_number=page_number,
         dimensions=PageDimensions(
-            width=page.rect.width,
-            height=page.rect.height,
+            width=round(page.rect.width, 4),
+            height=round(page.rect.height, 4),
             rotation=page.rotation,
         ),
         full_text=full_text,
@@ -155,7 +188,7 @@ def extract_page_with_ocr(
         words=words,
         quality=assess_extraction_quality(full_text),
         extraction_method="ocr",
-        coordinate_system="pymupdf_rotated_page_top_left_points",
+        coordinate_system=COORDINATE_SYSTEM,
     )
 
 
@@ -169,7 +202,7 @@ def extract_pdf_with_ocr(
     document = None
 
     try:
-        document = fitz.open(
+        document = pymupdf.open(
             stream=content,
             filetype="pdf",
         )

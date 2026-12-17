@@ -1,6 +1,6 @@
 import pymupdf
 import pytest
-
+from app.processing.evidence import select_evidence
 from app.processing.pdf_extractor import (
     extract_pdf,
 )
@@ -109,7 +109,20 @@ def test_empty_content_is_rejected():
         extract_pdf(b"")
 
 
-def test_rotated_page_coordinates():
+@pytest.mark.parametrize(
+    ("rotation", "expected_width", "expected_height"),
+    [
+        (0, 595, 842),
+        (90, 842, 595),
+        (180, 595, 842),
+        (270, 842, 595),
+    ],
+)
+def test_rotated_page_coordinates(
+    rotation: int,
+    expected_width: int,
+    expected_height: int,
+):
     document = pymupdf.open()
 
     page = document.new_page(
@@ -122,22 +135,93 @@ def test_rotated_page_coordinates():
         "ROTATED INVOICE",
     )
 
-    page.set_rotation(90)
+    page.set_rotation(rotation)
 
     content = document.tobytes()
     document.close()
 
     result = extract_pdf(content)
-
     extracted_page = result.pages[0]
 
-    assert extracted_page.dimensions.rotation == 90
+    dimensions = extracted_page.dimensions
 
-    assert extracted_page.dimensions.width == pytest.approx(842)
-    assert extracted_page.dimensions.height == pytest.approx(595)
+    assert dimensions.rotation == rotation
+    assert dimensions.width == pytest.approx(expected_width)
+    assert dimensions.height == pytest.approx(expected_height)
+
+    def assert_bbox_within_page(bbox):
+        assert bbox.x0 >= -0.01
+        assert bbox.y0 >= -0.01
+        assert bbox.x1 <= dimensions.width + 0.01
+        assert bbox.y1 <= dimensions.height + 0.01
+        assert bbox.x0 <= bbox.x1
+        assert bbox.y0 <= bbox.y1
 
     for word in extracted_page.words:
-        assert word.bbox.x0 >= 0
-        assert word.bbox.y0 >= 0
-        assert word.bbox.x1 <= extracted_page.dimensions.width + 0.01
-        assert word.bbox.y1 <= extracted_page.dimensions.height + 0.01
+        assert_bbox_within_page(word.bbox)
+
+    for block in extracted_page.blocks:
+        assert_bbox_within_page(block.bbox)
+        assert block.lines
+
+        for line in block.lines:
+            assert_bbox_within_page(line.bbox)
+            assert line.text.strip()
+
+            for word in line.words:
+                assert_bbox_within_page(word.bbox)
+
+                assert word.block_number == line.block_number
+                assert word.line_number == line.line_number
+
+
+def test_extract_pdf_lines():
+    result = extract_pdf(create_test_pdf())
+
+    page = result.pages[0]
+
+    lines = [line for block in page.blocks for line in block.lines]
+
+    assert lines
+    assert any("INV-2026-001" in line.text for line in lines)
+    assert any("11800.00" in line.text for line in lines)
+
+
+def test_rotated_page_evidence_coordinates_are_within_page():
+    document = pymupdf.open()
+
+    page = document.new_page(
+        width=595,
+        height=842,
+    )
+
+    page.insert_text(
+        (72, 100),
+        "Invoice Number: INV-2026-001",
+        fontsize=12,
+    )
+
+    page.set_rotation(90)
+
+    content = document.tobytes()
+    document.close()
+
+    extracted_page = extract_pdf(content).pages[0]
+
+    result = select_evidence(
+        extracted_page,
+        "INV-2026-001",
+    )
+
+    assert result.status == "found"
+    assert len(result.candidates) == 1
+
+    candidate = result.candidates[0]
+    dimensions = extracted_page.dimensions
+
+    assert candidate.coordinate_system == extracted_page.coordinate_system
+
+    assert candidate.bbox.x0 >= -0.01
+    assert candidate.bbox.y0 >= -0.01
+    assert candidate.bbox.x1 <= dimensions.width + 0.01
+    assert candidate.bbox.y1 <= dimensions.height + 0.01

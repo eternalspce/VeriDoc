@@ -37,9 +37,10 @@ async def extract_document(
     document_id: UUID,
 ) -> dict:
     """
-    Execute a versioned digital PDF extraction run.
+    Execute a versioned hybrid PDF extraction run.
 
     Each attempt gets its own ProcessingRun and page records.
+    Supports digital PDF extraction and OCR fallback.
     """
 
     result = await session.execute(select(Document).where(Document.id == document_id))
@@ -83,6 +84,10 @@ async def extract_document(
             content,
         )
 
+        tesseract_version = await asyncio.to_thread(
+            pytesseract.get_tesseract_version
+        )
+
         page_records = []
 
         for page in extraction.pages:
@@ -95,7 +100,7 @@ async def extract_document(
             if ocr_confidences:
                 ocr_metadata = {
                     "engine": "tesseract",
-                    "engine_version": str(pytesseract.get_tesseract_version()),
+                    "engine_version": str(tesseract_version),
                     "language": "eng",
                     "dpi": 300,
                     "configuration": "--oem 3 --psm 6",

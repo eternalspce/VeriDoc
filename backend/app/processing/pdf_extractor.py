@@ -1,12 +1,12 @@
+
 import pymupdf
 
-from app.processing.extraction_quality import (
-    assess_extraction_quality,
-)
+from app.processing.extraction_quality import assess_extraction_quality
 from app.processing.text_alignment import align_word_offsets
 from app.schemas.extraction import (
     BoundingBox,
     ExtractedBlock,
+    ExtractedLine,
     ExtractedPage,
     ExtractedWord,
     PageDimensions,
@@ -20,12 +20,7 @@ def transform_bbox(
     bbox: tuple | list,
     rotation_matrix: pymupdf.Matrix,
 ) -> BoundingBox:
-    """
-    Transform an unrotated PyMuPDF bounding box into
-    displayed page coordinates.
-
-    Coordinates are expressed in PDF points.
-    """
+    """Transform an unrotated bounding box into displayed page coordinates."""
 
     rect = pymupdf.Rect(bbox) * rotation_matrix
 
@@ -37,46 +32,15 @@ def transform_bbox(
     )
 
 
-# def align_word_offsets(
-#     full_text: str,
-#     words: list[ExtractedWord],
-# ) -> None:
-#     """
-#     Assign best-effort character offsets within page text.
-
-#     These offsets are useful for text alignment, but word
-#     bounding boxes remain the primary visual evidence.
-#     """
-
-#     cursor = 0
-
-#     for word in words:
-#         position = full_text.find(word.text, cursor)
-
-#         if position == -1:
-#             continue
-
-#         word.start_char = position
-#         word.end_char = position + len(word.text)
-
-#         cursor = word.end_char
-
-
 def extract_page(
     page: pymupdf.Page,
     page_number: int,
 ) -> ExtractedPage:
-    """Extract text, blocks, words and coordinates from one page."""
+    """Extract page text, blocks, lines, words and coordinates."""
 
-    # Page text in reading order.
-    full_text = page.get_text(
-        "text",
-        sort=True,
-    )
+    full_text = page.get_text("text", sort=True)
 
     rotation_matrix = page.rotation_matrix
-
-    # Page-level dimensions after rotation.
     page_rect = page.rect
 
     dimensions = PageDimensions(
@@ -85,11 +49,8 @@ def extract_page(
         rotation=page.rotation,
     )
 
-    # Word-level extraction.
-    raw_words = page.get_text(
-        "words",
-        sort=True,
-    )
+    # Extract words with their original PyMuPDF identifiers.
+    raw_words = page.get_text("words", sort=True)
 
     extracted_words = []
 
@@ -121,37 +82,63 @@ def extract_page(
             )
         )
 
-    # Structured block extraction.
-    raw_dict = page.get_text(
-        "dict",
-        sort=True,
-    )
+    # Extract structured blocks and their individual lines.
+    raw_dict = page.get_text("dict", sort=True)
 
     extracted_blocks = []
 
     for index, block in enumerate(raw_dict["blocks"]):
-        # Type 1 represents image blocks.
-        # Day 4 focuses on text blocks.
         if block.get("type") != 0:
             continue
 
         block_number = block.get("number", index)
 
-        block_text_parts = []
+        extracted_lines = []
 
-        for line in block.get("lines", []):
-            for span in line.get("spans", []):
-                block_text_parts.append(span.get("text", ""))
+        for line_number, raw_line in enumerate(block.get("lines", [])):
+            spans = raw_line.get("spans", [])
+            line_text = "".join(
+                span.get("text", "")
+                for span in spans
+            ).strip()
 
-            block_text_parts.append("\n")
+            if not line_text:
+                continue
 
-        block_text = "".join(block_text_parts).strip()
+            line_words = [
+                word
+                for word in extracted_words
+                if (
+                    word.block_number == block_number
+                    and word.line_number == line_number
+                )
+            ]
+
+            extracted_lines.append(
+                ExtractedLine(
+                    text=line_text,
+                    bbox=transform_bbox(
+                        raw_line["bbox"],
+                        rotation_matrix,
+                    ),
+                    block_number=block_number,
+                    paragraph_number=None,
+                    line_number=line_number,
+                    words=line_words,
+                )
+            )
+
+        block_text = "\n".join(
+            line.text for line in extracted_lines
+        )
 
         if not block_text:
             continue
 
         block_words = [
-            word for word in extracted_words if word.block_number == block_number
+            word
+            for word in extracted_words
+            if word.block_number == block_number
         ]
 
         extracted_blocks.append(
@@ -163,11 +150,12 @@ def extract_page(
                 ),
                 block_number=block_number,
                 block_type=block["type"],
+                lines=extracted_lines,
                 words=block_words,
             )
         )
 
-    # Best-effort alignment to page text.
+    # Assign best-effort character offsets to page-level words.
     align_word_offsets(
         full_text,
         extracted_words,
@@ -203,7 +191,10 @@ def extract_pdf(content: bytes) -> PDFExtractionResult:
         if document.needs_pass:
             raise ValueError("Password-protected PDFs are unsupported.")
 
-        pages = [extract_page(page, index + 1) for index, page in enumerate(document)]
+        pages = [
+            extract_page(page, index + 1)
+            for index, page in enumerate(document)
+        ]
 
         return PDFExtractionResult(
             total_pages=len(pages),
@@ -215,7 +206,9 @@ def extract_pdf(content: bytes) -> PDFExtractionResult:
         raise
 
     except Exception as exc:
-        raise ValueError("Unable to extract text from the PDF.") from exc
+        raise ValueError(
+            "Unable to extract text from the PDF."
+        ) from exc
 
     finally:
         if document is not None:
